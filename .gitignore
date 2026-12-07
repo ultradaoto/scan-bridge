@@ -1,0 +1,28 @@
+# Scan data and merge results hold several GB of meshes: never commit them.
+scans/
+result_*/
+result_*
+bridge_runs/
+inputs/
+solidcraft/
+*.ply
+*.stl
+*.obj
+*.3mf
+*.glb
+*.gltf
+*.step
+*.stp
+*.sc
+*.npy
+*.png
+*.obscan
+*.obmc
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+build/
+dist/

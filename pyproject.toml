@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "scan-bridge"
+version = "0.1.0"
+description = "Read CrealityScan projects, merge them behind a quality gate, and hand the result to a CAD program"
+readme = "README.md"
+license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
+requires-python = ">=3.10"
+dependencies = ["numpy"]
+
+[project.optional-dependencies]
+# compare and export read meshes; the merge itself runs stitch_scans.py in its own venv
+mesh = ["open3d>=0.18"]
+
+[project.scripts]
+scan_bridge = "scan_bridge.cli:main"
+
+[tool.setuptools]
+packages = ["scan_bridge"]
