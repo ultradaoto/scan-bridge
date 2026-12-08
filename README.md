@@ -99,8 +99,12 @@ non-manifold vertices. Poisson output is closed but can carry a few of these
 (the white lid: 47 such edges in the full mesh, 7 non-manifold vertices in the
 50k copy), so `mesh.convert` may need `repair: true`.
 
-Status: the script has not been run yet, because there is no `solidcraft-cli`
-binary on this machine, and the Rust build belongs on the Forgejo runner.
+A Windows `solidcraft-cli` (0.58.0, built on the Forgejo runner from branch
+`ci/forgejo-solidcraft-cli-windows` of the owner's fork) is at
+`D:\Projects\SolidCraft\bin\solidcraft-cli-4163bc0649df-5\`. On the white lid the
+script ran headless in 13 s, both steps succeeded, and the saved design reopened
+with the scanned points on the mesh body at a 0.0013 mm median (see the result's
+`handoff.json`). SolidCraft measured that mesh body as not closed.
 Command and parameter names were taken from SolidCraft's sources
 (`crates/engine/src/cmd/file.rs`, `point_cloud.rs`, `mesh.rs`, `docs/scripts.md`).
 

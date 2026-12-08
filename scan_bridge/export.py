@@ -162,7 +162,7 @@ def export_for_cad(result_dir, out=None, part=None, force=False, log=print) -> d
         "script": script_file.name,
         "design": design.name,
         "run": cli,
-        "status": "script written, not run: no solidcraft-cli binary on this machine",
+        "status": "script written; run it with the command in `run`",
     }
     (out / "handoff.json").write_text(json.dumps(manifest, indent=2) + "\n")
     log(f"  {script_file.name}: file.insert_mesh {copies['full']['obj']} + pointcloud.insert {points.name}")
