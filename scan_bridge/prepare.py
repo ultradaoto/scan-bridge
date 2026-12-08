@@ -335,7 +335,7 @@ def prepare_part(result_dir, out=None, part=None, triangles=DEFAULT_TRIANGLES, s
     out = Path(out).resolve() if out else result_dir / "part"
     gate_file = result_dir / "gate.json"
     gate = json.loads(gate_file.read_text()) if gate_file.is_file() else None
-    if not force and (gate is None or not gate.get("pass")):
+    if not force and (gate is None or not (gate.get("pass") or gate.get("prepare_allowed"))):
         why = "no gate.json (run scan_bridge merge or gate --write first)" if gate is None else \
             "the gate failed: " + "; ".join(gate.get("reasons", []))
         raise GateNotPassed(f"not preparing {result_dir}: {why}")
@@ -446,7 +446,7 @@ def prepare_part(result_dir, out=None, part=None, triangles=DEFAULT_TRIANGLES, s
         "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "result_dir": str(result_dir), "part": part,
         "gate": None if gate is None else {"verdict": gate.get("verdict"), "reasons": gate.get("reasons", [])},
-        "forced_past_gate": bool(force and (gate is None or not gate.get("pass"))),
+        "forced_past_gate": bool(force and (gate is None or not (gate.get("pass") or gate.get("prepare_allowed")))),
         "source": source, "loose_pieces": junk, "reduction_stages": stages, "repair_rounds": repair,
         "capped_pct": capped_pct, "preview": preview,
         "flat_cap_pct": flat_cap_pct,
@@ -474,6 +474,9 @@ def prepare_part(result_dir, out=None, part=None, triangles=DEFAULT_TRIANGLES, s
     if manifest["verdict"] == "check":
         log(f"  ! {uneven_cap_pct}% of the surface is capped over uneven openings (over {CHECK_UNEVEN_CAP_PCT:g}%): "
             f"the part is usable, but look at the orange areas in {preview['file']} before trusting its shape")
+    if manifest["verdict"] != "ready" and preview.get("rescan_advice"):
+        log(f"  to fill the gaps, rescan it and {preview['rescan_advice']}; add the scan to the same CrealityScan "
+            f"project (scan_bridge new picks it up) or merge a new project with merge <this project> --add <new>")
     if manifest["needs_rescan"]:
         log(f"  ! {max(manifest['unscanned_guess_pct'], uneven_cap_pct)}% of this part's surface was never scanned "
             f"and is not a flat cap (over {RESCAN_NO_SCAN_PCT:g}%): its shape and size there are guesses. Use it for rough "

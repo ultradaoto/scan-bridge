@@ -226,5 +226,6 @@ def format_gate(gate: dict) -> str:
     for c in gate.get("checks", []):
         lines.append(f"  [{'ok' if c['pass'] else 'FAIL'}] {c['detail']}")
     for w in gate.get("warnings", []):
-        lines.append(f"  note: {w}" if gate.get("single_scan") else f"  note from stitch_scans: {w}")
+        lines.append(f"  note: {w}" if gate.get("single_scan") or "Poisson surface failed" in w
+                     else f"  note from stitch_scans: {w}")
     return "\n".join(lines)

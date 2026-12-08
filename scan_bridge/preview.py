@@ -10,6 +10,30 @@ import numpy as np
 
 NO_SCAN_MM = 1.0
 VIEWS = (("from above", 30, -60), ("from below", -30, -60), ("front", 0, -90))
+SIDES = {"-Z": "the underside (-Z, the side it rests on)", "+Z": "the top (+Z)", "+X": "the +X end",
+         "-X": "the -X end", "+Y": "the +Y side", "-Y": "the -Y side"}
+ADVICE_MIN_PCT = 10.0            # sides with at least this share of the missing surface are named
+
+
+def missing_by_side(n, area, unscanned) -> dict:
+    """Share of the unscanned surface (%) facing each side of the part frame, largest first."""
+    if not unscanned.any():
+        return {}
+    axis = np.argmax(np.abs(n), axis=1)
+    sign = np.sign(n[np.arange(len(n)), axis])
+    total = area[unscanned].sum()
+    out = {}
+    for k, name in enumerate("XYZ"):
+        for sg, label in ((1, "+"), (-1, "-")):
+            m = unscanned & (axis == k) & (sign == sg)
+            if m.any():
+                out[label + name] = round(100 * float(area[m].sum() / total), 1)
+    return dict(sorted(out.items(), key=lambda kv: -kv[1]))
+
+
+def rescan_advice(sides: dict) -> str:
+    named = [f"{SIDES[s]} {pct:g}%" for s, pct in sides.items() if pct >= ADVICE_MIN_PCT]
+    return ("show the scanner " + ", ".join(named)) if named else ""
 
 
 def no_scan_mask(V, F, points, limit=NO_SCAN_MM):
@@ -32,6 +56,8 @@ def render_preview(V, F, points, path, title) -> dict:
     n = cr / np.maximum(2 * area, 1e-30)[:, None]
     unscanned = no_scan_mask(V, F, points)
     share = float(area[unscanned].sum() / area.sum())
+    sides = missing_by_side(n, area, unscanned)
+    advice = rescan_advice(sides) if share > 0.02 else ""
     base = np.where(unscanned[:, None], [[0.95, 0.55, 0.15]], [[0.78, 0.80, 0.84]])
     ext = np.ptp(V, axis=0)
 
@@ -60,8 +86,10 @@ def render_preview(V, F, points, path, title) -> dict:
                         Patch(color=(0.95, 0.55, 0.15),
                               label=f"no scan within {NO_SCAN_MM:g} mm: filled or capped ({share * 100:.1f}%)")],
                loc="lower center", ncol=2)
-    fig.suptitle(f"{title}   {ext[0]:.1f} x {ext[1]:.1f} x {ext[2]:.1f} mm, {len(F):,d} triangles")
+    fig.suptitle(f"{title}   {ext[0]:.1f} x {ext[1]:.1f} x {ext[2]:.1f} mm, {len(F):,d} triangles"
+                 + (f"\nTo fill the orange: {advice}" if advice else ""))
     fig.tight_layout(rect=(0, 0.06, 1, 0.95))
     fig.savefig(path, dpi=100)
     plt.close(fig)
-    return {"file": path.name, "no_scan_pct": round(100 * share, 1)}
+    return {"file": path.name, "no_scan_pct": round(100 * share, 1), "missing_by_side": sides,
+            "rescan_advice": advice}

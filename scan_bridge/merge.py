@@ -26,7 +26,7 @@ import numpy as np
 from .gate import evaluate, pose_problems, refusal, write_gate
 
 RECIPE = ("--res", "0.2", "--trim-edges", "1.5", "--min-piece", "0.01")
-STALE = ("report.txt", "transforms.json", "gate.json")
+STALE = ("report.txt", "transforms.json", "gate.json", "trimmed_merge.ply")
 
 
 def home_dir() -> Path:
@@ -63,42 +63,52 @@ def _copy_if_changed(src: Path, dst: Path):
     return True
 
 
-def stage_inputs(project, reference_index, out: Path, log=print) -> list[dict]:
-    """Copy every Fused.ply into out/inputs, reference first, and record where each came from."""
+def stage_inputs(project, reference_index, out: Path, log=print, add=()) -> list[dict]:
+    """Copy every Fused.ply into out/inputs, reference first, and record where each came from.
+
+    ``add``: more projects (rescans of the same part saved as projects of their own); their scans join
+    as detail scans, named ``p<last 6 digits>_scanN`` so they never collide with the main project's."""
     folder = out / "inputs"
     folder.mkdir(parents=True, exist_ok=True)
     fused = sorted(project.fused_sessions, key=lambda s: (s.index != reference_index, s.index))
+    entries = [(project, s, f"scan{s.index}") for s in fused]
+    entries += [(p, s, f"p{p.name[-6:]}_scan{s.index}") for p in add for s in p.fused_sessions]
     staged = []
-    for s in fused:
-        dst = folder / f"scan{s.index}.ply"
+    for p, s, stem in entries:
+        dst = folder / f"{stem}.ply"
         copied = _copy_if_changed(s.fused, dst)
-        log(f"  {'copied' if copied else 'reusing'} session {s.index} {s.id} -> {dst.name}")
-        staged.append({"name": dst.stem, "file": str(dst), "role": "reference" if s.index == reference_index else "detail",
-                       "session_index": s.index, "session_id": s.id, "source": str(s.fused),
+        log(f"  {'copied' if copied else 'reusing'} {p.name} session {s.index} {s.id} -> {dst.name}")
+        main_ref = p is project and s.index == reference_index
+        staged.append({"name": dst.stem, "file": str(dst), "role": "reference" if main_ref else "detail",
+                       "project": p.name, "session_index": s.index, "session_id": s.id, "source": str(s.fused),
                        "bytes": s.fused.stat().st_size, "triangles": s.fused_header.faces if s.fused_header else None})
-    (folder / "inputs.json").write_text(json.dumps({"project": project.name, "scans": staged}, indent=2) + "\n")
+    (folder / "inputs.json").write_text(json.dumps({"project": project.name, "added_projects": [p.name for p in add],
+                                                    "scans": staged}, indent=2) + "\n")
     return staged
 
 
 def merge_project(project, out, reference=1, start_pose=None, stitch_args=(), compare_to=None,
-                  compare_tolerance=None, home=None, dry_run=False, log=print) -> dict:
-    """Run the recipe merge on a project and return the gate verdict (also written to out/gate.json)."""
+                  compare_tolerance=None, home=None, dry_run=False, add=(), log=print) -> dict:
+    """Run the recipe merge on a project (plus the scans of any ``add`` projects) and return the gate
+    verdict (also written to out/gate.json). If only the Poisson surface failed, the fallback cuts the
+    merge back to the scanned surface (fallback.py)."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     for name in STALE:                       # never gate a crashed run on an earlier run's files
         (out / name).unlink(missing_ok=True)
-    context = {"project": project.name, "project_dir": str(project.dir), "reference_session": reference}
+    context = {"project": project.name, "project_dir": str(project.dir), "reference_session": reference,
+               "added_projects": [p.name for p in add]}
 
-    fused = project.fused_sessions
+    fused = project.fused_sessions + [s for p in add for s in p.fused_sessions]
     reasons = []
     if not fused:
         reasons.append(f"{project.name} has no session with Fused.ply; fuse a scan in CrealityScan first")
     elif len(fused) == 1 and start_pose is None:
         reasons.append(f"{project.name} has one fused scan: nothing to merge (scan_bridge merge cleans and caps "
                        "it on its own, see single.py)")
-    elif not any(s.index == reference for s in fused):
+    elif not any(s.index == reference for s in project.fused_sessions):
         reasons.append(f"session {reference} has no Fused.ply; --reference must be one of "
-                       + ", ".join(str(s.index) for s in fused))
+                       + ", ".join(str(s.index) for s in project.fused_sessions))
 
     pose = None
     if start_pose is not None:
@@ -120,8 +130,9 @@ def merge_project(project, out, reference=1, start_pose=None, stitch_args=(), co
         return gate
 
     tools = merge_tools(home)
-    log(f"== Staging {len(fused)} fused scans from {project.dir}")
-    staged = stage_inputs(project, reference, out, log=log)
+    log(f"== Staging {len(fused)} fused scans from {project.dir}"
+        + (" and " + ", ".join(p.name for p in add) if add else ""))
+    staged = stage_inputs(project, reference, out, log=log, add=add)
     ref, details = staged[0]["file"], [s["file"] for s in staged[1:]]
 
     if pose is not None:
@@ -165,4 +176,7 @@ def merge_project(project, out, reference=1, start_pose=None, stitch_args=(), co
         gate["verdict"], gate["pass"] = "fail", False
     gate = {**context, **gate}
     write_gate(out, gate)
+    from .fallback import apply_fallback, fallback_allowed
+    if not gate["pass"] and fallback_allowed(gate) and (out / "merged_mesh.ply").is_file():
+        gate = apply_fallback(out, gate, log=log)
     return gate

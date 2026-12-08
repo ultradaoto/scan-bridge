@@ -30,6 +30,29 @@ Each part gets a verdict in `prepare.json`:
 Exit codes: 0 = ready, 1 = written but `check` / `rescan`, gate failed or
 SolidCraft failed, 2 = refused.
 
+### Filling the gaps with a rescan
+
+When a part is `check` or `rescan`, `prepare` says which sides the missing
+surface faces, in the part's own frame (longest side X, shortest Z, resting
+on Z = 0), for example:
+
+```
+to fill the gaps, rescan it and show the scanner the underside (-Z, the side it rests on) 61%, the +Y side 18%
+```
+
+The same line is on the preview, and `prepare.json` has the split
+(`preview.missing_by_side`). Then scan it again, showing the scanner those
+sides, fuse the scan in CrealityScan, and either:
+
+* **add the scan to the same CrealityScan project** (easiest): `new` sees that
+  the project's fused scans changed since its last merge and runs it again
+  with every scan, even if its gate failed before; or
+* **save it as a project of its own** and merge it in:
+  `scan_bridge.cmd merge <old project> --add <new project> --convert`. Its
+  scans join the merge as detail scans (`inputs\p<last 6 digits>_scanN.ply`),
+  `gate.json` remembers the added project, `new` lists it as merged into the
+  old one, and a later scan in either project reruns the merge.
+
 It reads CrealityScan's files and never drives its window (automated clicks are
 ignored by CrealityScan 4.3.3 anyway). Licensed MIT OR Apache-2.0.
 
@@ -58,7 +81,7 @@ Every project, its sessions in `project.obp` order, and what each session holds:
 
 Session numbers in the listing are what `merge --reference` takes.
 
-### `scan_bridge merge <project> [--reference N] [--start-pose T.npy] [--compare-to DIR] [-- stitch args]`
+### `scan_bridge merge <project> [--add PROJECT] [--reference N] [--start-pose T.npy] [--compare-to DIR] [-- stitch args]`
 
 `<project>` is `Project_20261109145213`, a unique tail such as `145213`, or the
 folder. The merge:
@@ -75,10 +98,15 @@ folder. The merge:
    projects only), logging to `<out>/run.log`. Arguments after `--` are passed
    on, for example `-- --max-from-ref 20` for a thin plate whose reference
    does not cover the whole part, or `-- --expect L W T` with caliper readings;
-4. gates the result and writes `<out>/gate.json`;
-5. on a pass, prepares the design-ready part (see `prepare`; its options are
-   taken here too), unless `--no-prepare`. `--full-export` also writes the
-   full-resolution hand-off (see `export`).
+4. gates the result and writes `<out>/gate.json`. If every alignment check
+   passed and only the Poisson surface failed (filled in, closed, ballooned),
+   it falls back (below);
+5. on a pass or a fallback, prepares the design-ready part (see `prepare`; its
+   options are taken here too), unless `--no-prepare`. `--full-export` also
+   writes the full-resolution hand-off (see `export`; a pass only).
+
+`--add PROJECT` (repeatable) merges in the fused scans of another project,
+a rescan of the same part saved on its own (see "Filling the gaps" above).
 
 `<out>` defaults to `<home>\result_bridge\<project>`.
 
@@ -92,12 +120,36 @@ so 1.5 mm would cost size: 17.47 -> 16.17 mm on that scan), written as
 `scan_surface.ply` with points spread 0.2 mm apart over it. The gate passes
 with a note, and `prepare` caps every opening.
 
+**Fallback when only the Poisson surface failed** (`fallback.py`). If the
+scans line up but a side no scan saw made Poisson bulge, the gate's verdict
+is `fallback`: the merge is cut back to the triangles with a scanned point
+within 1 mm (the gate's own filled-in measure), written as
+`trimmed_merge.ply`, and `prepare` caps every opening of that, so the part is
+still made and its verdict says how much of it is a guess. A failed
+alignment, handedness check or crash never falls back. On the two merges
+that bulged, cutting back kept far more real surface than the best single
+scan would:
+
+| Project | Poisson merge | Cut back and capped | Best single scan |
+| --- | --- | --- | --- |
+| `Project_20261109154816` (thin plate) | 206 x 206 x 23 mm, 54 % invented | 125.4 x 79.1 x 9.3 mm, 42 % unscanned | 53 % unscanned |
+| `Project_20261109170447` | 26.5 % filled in, ballooned | 37.1 x 37.1 x 22.7 mm, 25 % unscanned | 49 % unscanned |
+
+Both still come out `rescan`: the fallback gives a part to lay out against,
+and the rescan advice says which sides to scan to finish it.
+
 ### `scan_bridge new [--dry-run] [--retry-failed] [prepare options]`
 
 Runs `merge` (and so `prepare`) on every project with a fused scan and no
 `result_bridge\<project>\part\prepare.json` yet, then prints a summary.
 Projects whose gate failed before are skipped unless `--retry-failed`;
 preview-only projects are skipped.
+
+A project whose fused scans changed since its last merge (its session ids,
+plus those of any project merged in with `--add`, against the ones in
+`gate.json`) runs again, prepared before or not, gate failed before or not:
+that is a rescan added in CrealityScan. It reruns with the same `--add`
+projects. A project merged into another with `--add` is not run on its own.
 
 ### The gate
 
@@ -149,11 +201,11 @@ past a failed gate; recorded). No hand work:
 | --- | --- |
 | `<part>.obj` / `.stl` | the part (OBJ with vertex normals) |
 | `<part>_points.ply` | the scanned points within 2 mm of the part, 0.4 mm apart, in the part frame |
-| `<part>_preview.png` | three views; surface with no scan within 1 mm (filled or capped) in orange |
+| `<part>_preview.png` | three views; surface with no scan within 1 mm (filled or capped) in orange, and which sides to show the scanner to fill it |
 | `part_frame.json` | scan frame -> part frame and back |
 | `solidcraft_part.json` | `file.insert_mesh` the part (crease angle 30 deg), then `inspect.measure`; `--points` adds the points, `--convert` adds `mesh.convert` (standard) |
 | `<part>.sc`, `solidcraft_part_results.json` | the SolidCraft design and its measurements, when `solidcraft-cli` ran |
-| `prepare.json` | every step's counts, the part's health and size, deviations, the SolidCraft result |
+| `prepare.json` | every step's counts, the part's health and size, deviations, the verdict, which sides the unscanned surface faces (`preview.missing_by_side`), the SolidCraft result |
 
 `solidcraft-cli` is `SOLIDCRAFT_CLI` if set, else the newest build in
 `D:\Projects\SolidCraft\bin\solidcraft-cli-*\`, else `PATH`;
