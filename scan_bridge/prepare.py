@@ -41,6 +41,8 @@ MAX_POINTS = 150_000
 CREASE_DEG = 30.0                # SolidCraft shades smoothly across edges below this angle
 SOLIDCRAFT_TIMEOUT_S = 900
 RESCAN_NO_SCAN_PCT = 25.0        # more of the part's surface than this with no scan under it: rescan
+CHECK_UNEVEN_CAP_PCT = 5.0       # more than this capped over uneven rims: usable, but look at the preview
+                                 # (a long uneven hole makes a fan that can stand out as a fin)
 FLAT_CAP_MM = 1.0                # a hole whose rim lies within this of one plane gets a flat cap: an opening
                                  # where the part sat on the table, a fair guess, so not counted for a rescan
 
@@ -371,6 +373,7 @@ def prepare_part(result_dir, out=None, part=None, triangles=DEFAULT_TRIANGLES, s
     area_after = work.get_surface_area()
     capped_pct = round(100 * max(0.0, area_after - area_before) / area_after, 1)
     flat_cap_pct = round(100 * sum(r.get("holes", {}).get("flat_cap_mm2", 0) for r in repair) / area_after, 1)
+    uneven_cap_pct = round(100 * sum(r.get("holes", {}).get("uneven_cap_mm2", 0) for r in repair) / area_after, 1)
     h = health(work)
     log(f"  repair: {len(repair)} round(s), {capped_pct}% of the surface capped; closed {h['closed']}, "
         f"{h['pieces']} piece(s), "
@@ -448,7 +451,10 @@ def prepare_part(result_dir, out=None, part=None, triangles=DEFAULT_TRIANGLES, s
         "capped_pct": capped_pct, "preview": preview,
         "flat_cap_pct": flat_cap_pct,
         "unscanned_guess_pct": round(max(0.0, preview["no_scan_pct"] - flat_cap_pct), 1),
-        "needs_rescan": preview["no_scan_pct"] - flat_cap_pct > RESCAN_NO_SCAN_PCT,
+        "uneven_cap_pct": uneven_cap_pct,
+        # caps on a thin shell sit within 1 mm of its scanned walls, so the distance test undercounts them:
+        # the larger of the two shares decides
+        "needs_rescan": max(preview["no_scan_pct"] - flat_cap_pct, uneven_cap_pct) > RESCAN_NO_SCAN_PCT,
         "part_mesh": {**h, "size_mm": ext, "obj": base.with_suffix(".obj").name, "stl": base.with_suffix(".stl").name,
                       "obj_kb": round(base.with_suffix(".obj").stat().st_size / 1024, 1)},
         "deviation": deviation,
@@ -463,9 +469,14 @@ def prepare_part(result_dir, out=None, part=None, triangles=DEFAULT_TRIANGLES, s
     if flat_cap_pct:
         log(f"  {flat_cap_pct}% of the surface is a flat cap over an opening whose rim lies in one plane "
             f"(where the part sat on the table)")
+    manifest["verdict"] = ("rescan" if manifest["needs_rescan"] or not h["closed"]
+                           else "check" if uneven_cap_pct > CHECK_UNEVEN_CAP_PCT else "ready")
+    if manifest["verdict"] == "check":
+        log(f"  ! {uneven_cap_pct}% of the surface is capped over uneven openings (over {CHECK_UNEVEN_CAP_PCT:g}%): "
+            f"the part is usable, but look at the orange areas in {preview['file']} before trusting its shape")
     if manifest["needs_rescan"]:
-        log(f"  ! {manifest['unscanned_guess_pct']}% of this part's surface was never scanned and is not a flat "
-            f"cap (over {RESCAN_NO_SCAN_PCT:g}%): its shape and size there are guesses. Use it for rough "
+        log(f"  ! {max(manifest['unscanned_guess_pct'], uneven_cap_pct)}% of this part's surface was never scanned "
+            f"and is not a flat cap (over {RESCAN_NO_SCAN_PCT:g}%): its shape and size there are guesses. Use it for rough "
             f"layout only, and rescan the orange areas in {preview['file']}")
 
     if run:

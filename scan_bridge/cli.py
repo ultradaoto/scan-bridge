@@ -112,7 +112,7 @@ def _prepare(args, result_dir, part, force=False) -> int:
     sc = m.get("solidcraft")
     if sc is not None and not sc.get("ok"):
         return 1
-    return 0 if m["part_mesh"]["closed"] and not m["needs_rescan"] else 1
+    return 0 if m["verdict"] == "ready" else 1
 
 
 def _new(args) -> int:
@@ -156,7 +156,7 @@ def _new(args) -> int:
             pm, sc = m["part_mesh"], m.get("solidcraft") or {}
             line += (f"  | {' x '.join(f'{e:.1f}' for e in pm['size_mm'])} mm, {pm['triangles']:,d} triangles, "
                      f"closed {pm['closed']}, unscanned {m.get('unscanned_guess_pct', '?')}%"
-                     + ("  RESCAN" if m.get("needs_rescan") else "")
+                     + (f"  -> {m.get('verdict', '?').upper()}")
                      + (f", design {Path(m['result_dir']) / 'part' / m['design']}" if sc.get("ok") else ""))
         print(line)
     return worst

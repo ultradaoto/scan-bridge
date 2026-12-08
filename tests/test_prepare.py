@@ -236,3 +236,39 @@ class SingleScanTest(unittest.TestCase):
             np.testing.assert_allclose(pm["size_mm"], [60, 40, 18.5], atol=1.0)   # 1.5 mm trimmed off the rim
             self.assertGreater(prep["preview"]["no_scan_pct"], 15)                # the cap is reported
             self.assertTrue((out / "part" / prep["preview"]["file"]).is_file())
+
+
+@unittest.skipIf(o3d is None, "open3d not installed")
+class VerdictTest(unittest.TestCase):
+    def test_uneven_cap_asks_for_a_look(self):
+        from scan_bridge.prepare import prepare_part
+        with tempfile.TemporaryDirectory() as d:
+            res = Path(d) / "result_part"
+            res.mkdir()
+            m = box(20, 20, 20, levels=4)
+            V, F = np.asarray(m.vertices), np.asarray(m.triangles)
+            corner = np.linalg.norm(V[F].mean(axis=1), axis=1) < 9.0      # a hole across three faces
+            m.triangles = o3d.utility.Vector3iVector(F[~corner])
+            m.remove_unreferenced_vertices()
+            m.compute_vertex_normals()
+            o3d.io.write_triangle_mesh(str(res / "merged_mesh.ply"), m)
+            o3d.io.write_point_cloud(str(res / "fused_points.ply"), m.sample_points_uniformly(20000))
+            (res / "gate.json").write_text(json.dumps({"pass": True, "verdict": "pass", "reasons": []}))
+            out = prepare_part(res, part="cube", triangles=3000, cap_mm=float("inf"), run=False,
+                               log=lambda *_: None)
+            self.assertTrue(out["part_mesh"]["closed"])
+            self.assertGreater(out["uneven_cap_pct"], 5)
+            self.assertEqual(out["verdict"], "check")
+
+    def test_clean_part_is_ready(self):
+        from scan_bridge.prepare import prepare_part
+        with tempfile.TemporaryDirectory() as d:
+            res = Path(d) / "result_part"
+            res.mkdir()
+            m = box(30, 20, 10, levels=4)
+            m.compute_vertex_normals()
+            o3d.io.write_triangle_mesh(str(res / "merged_mesh.ply"), m)
+            o3d.io.write_point_cloud(str(res / "fused_points.ply"), m.sample_points_uniformly(20000))
+            (res / "gate.json").write_text(json.dumps({"pass": True, "verdict": "pass", "reasons": []}))
+            out = prepare_part(res, part="block", triangles=3000, run=False, log=lambda *_: None)
+            self.assertEqual(out["verdict"], "ready")

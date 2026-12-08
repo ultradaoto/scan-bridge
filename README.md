@@ -19,8 +19,16 @@ never scanned, and which parts need a rescan. One project at a time:
 `scan_bridge.cmd merge <project> --convert`. The 1 to 3 million triangle merge
 never goes into SolidCraft.
 
-Exit codes: 0 = part ready, 1 = part written but needs a look (gate failed,
-not closed, SolidCraft failed, or over 25 % of it never scanned), 2 = refused.
+Each part gets a verdict in `prepare.json`:
+
+* `ready`: closed, and almost all of it scanned;
+* `check`: usable, but over 5 % of its surface is capped over uneven
+  openings; look at the orange in the preview before trusting its shape;
+* `rescan`: over 25 % of its surface never scanned (flat caps excepted), or
+  not closed; use it for rough layout only.
+
+Exit codes: 0 = ready, 1 = written but `check` / `rescan`, gate failed or
+SolidCraft failed, 2 = refused.
 
 It reads CrealityScan's files and never drives its window (automated clicks are
 ignored by CrealityScan 4.3.3 anyway). Licensed MIT OR Apache-2.0.
@@ -131,8 +139,10 @@ past a failed gate; recorded). No hand work:
    the matrix both ways; its determinant is checked to be +1;
 5. measures how far the part strays from the full merge and from the scanned
    points, and how much of its surface has no scanned point within 1 mm. Over
-   25 % of the surface unscanned and not a flat cap: `needs_rescan`, a loud
-   warning and exit code 1, because that part's shape and size are guesses;
+   25 % of the surface unscanned and not a flat cap: verdict `rescan`, because
+   that part's shape and size are guesses; over 5 % capped over uneven
+   openings (a long uneven hole makes a fan that can stand out as a fin):
+   verdict `check`; otherwise `ready`;
 6. writes into `<result_dir>\part\`:
 
 | File | What |
