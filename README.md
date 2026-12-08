@@ -1,9 +1,26 @@
 # scan_bridge
 
 Reads CrealityScan project folders, merges a project's scans with the existing
-`stitch_scans.py` behind a numeric quality gate, and writes the files a CAD
-program needs (mesh copies at sizes it accepts, the scanned points, and an
-insert script for `solidcraft-cli`).
+`stitch_scans.py` behind a numeric quality gate, and turns the result into a
+design-ready part for SolidCraft: a light, closed mesh (20,000 triangles by
+default) laid square on the axes, inserted into a SolidCraft design.
+
+After a scanning session, one command runs every project that has no part yet:
+
+```
+scan_bridge.cmd new --convert
+```
+
+For each project it merges the scans (or, for a one-scan project, cleans the
+scan and caps its openings), gates the result, prepares the part, draws a
+preview, and, when `solidcraft-cli` is found, writes `<part>.sc` with the part
+as a closed solid. Then it prints a summary: size, how much of each part was
+never scanned, and which parts need a rescan. One project at a time:
+`scan_bridge.cmd merge <project> --convert`. The 1 to 3 million triangle merge
+never goes into SolidCraft.
+
+Exit codes: 0 = part ready, 1 = part written but needs a look (gate failed,
+not closed, SolidCraft failed, or over 25 % of it never scanned), 2 = refused.
 
 It reads CrealityScan's files and never drives its window (automated clicks are
 ignored by CrealityScan 4.3.3 anyway). Licensed MIT OR Apache-2.0.
@@ -38,9 +55,10 @@ Session numbers in the listing are what `merge --reference` takes.
 `<project>` is `Project_20261109145213`, a unique tail such as `145213`, or the
 folder. The merge:
 
-1. refuses up front (exit 2, `gate.json` with the reasons) a project with fewer
-   than two fused scans, and a `--start-pose` that is not a proper rotation:
-   det(R) <= 0 is a mirror image, which ICP keeps and symmetric checks miss;
+1. refuses up front (exit 2, `gate.json` with the reasons) a project with no
+   fused scan, and a `--start-pose` that is not a proper rotation: det(R) <= 0
+   is a mirror image, which ICP keeps and symmetric checks miss. A project with
+   one fused scan takes the one-scan path instead (below);
 2. copies each `Fused.ply` to `<out>/inputs/scanN.ply` (N = session number;
    CrealityScan's own files are only read) and records the mapping in
    `inputs/inputs.json`;
@@ -50,10 +68,28 @@ folder. The merge:
    on, for example `-- --max-from-ref 20` for a thin plate whose reference
    does not cover the whole part, or `-- --expect L W T` with caliper readings;
 4. gates the result and writes `<out>/gate.json`;
-5. on a pass, writes the CAD hand-off (see `export`), unless `--no-export`.
+5. on a pass, prepares the design-ready part (see `prepare`; its options are
+   taken here too), unless `--no-prepare`. `--full-export` also writes the
+   full-resolution hand-off (see `export`).
 
-`<out>` defaults to `<home>\result_bridge\<project>`. Exit code 0 = pass,
-1 = gate failed, 2 = refused.
+`<out>` defaults to `<home>\result_bridge\<project>`.
+
+**One fused scan** (`single.py`): no alignment and no Poisson. Poisson closes a
+scan's open side with surface it invents; on `Project_20261109171102` (one
+scan of the keypad device) it invented 43 % of the surface and made a 21.9 mm
+part 73.7 mm thick, and the gate refused it. Instead the scan surface is
+kept: loose pieces dropped and 0.5 mm cut off its ragged open edge (with
+`stitch_scans.clean_mesh`; a single scan's edge is where it reaches farthest,
+so 1.5 mm would cost size: 17.47 -> 16.17 mm on that scan), written as
+`scan_surface.ply` with points spread 0.2 mm apart over it. The gate passes
+with a note, and `prepare` caps every opening.
+
+### `scan_bridge new [--dry-run] [--retry-failed] [prepare options]`
+
+Runs `merge` (and so `prepare`) on every project with a fused scan and no
+`result_bridge\<project>\part\prepare.json` yet, then prints a summary.
+Projects whose gate failed before are skipped unless `--retry-failed`;
+preview-only projects are skipped.
 
 ### The gate
 
@@ -74,9 +110,65 @@ reverted) are copied into `gate.json` as warnings but do not fail it.
 Gate an existing stitch_scans folder. It prints the verdict and writes
 `gate.json` only with `--write`.
 
+### `scan_bridge prepare <result_dir> [--triangles N] [--keep-frame] [--points] [--convert] [--no-solidcraft]`
+
+The design-ready part, for a folder whose `gate.json` passed (`--force` to go
+past a failed gate; recorded). No hand work:
+
+1. drops loose pieces under 5 % of the largest piece's area;
+2. reduces the merge to `--triangles` (default 20,000; at most 49,000, under
+   `mesh.convert`'s 50,000 limit), in two quadric-decimation stages;
+3. repairs it until it is a clean closed solid: doubled and degenerate
+   triangles, edges on 3+ triangles and bow-tie vertices removed, holes closed
+   with a fan to their centre (a fan never re-uses an existing edge, so it
+   cannot make a new 3-way edge), faces wound outward. Holes up to half the
+   part's diagonal around are closed; after a one-scan project, every opening.
+   An opening whose rim lies within 1 mm of one plane is counted as a flat cap
+   (where the part sat on the table): a fair guess;
+4. lays it square on the smallest box that fits around it: longest side along
+   X, shortest along Z, heavier side down on Z = 0, centred on X and Y
+   (`--keep-frame` keeps the scanner's coordinates). `part_frame.json` holds
+   the matrix both ways; its determinant is checked to be +1;
+5. measures how far the part strays from the full merge and from the scanned
+   points, and how much of its surface has no scanned point within 1 mm. Over
+   25 % of the surface unscanned and not a flat cap: `needs_rescan`, a loud
+   warning and exit code 1, because that part's shape and size are guesses;
+6. writes into `<result_dir>\part\`:
+
+| File | What |
+| --- | --- |
+| `<part>.obj` / `.stl` | the part (OBJ with vertex normals) |
+| `<part>_points.ply` | the scanned points within 2 mm of the part, 0.4 mm apart, in the part frame |
+| `<part>_preview.png` | three views; surface with no scan within 1 mm (filled or capped) in orange |
+| `part_frame.json` | scan frame -> part frame and back |
+| `solidcraft_part.json` | `file.insert_mesh` the part (crease angle 30 deg), then `inspect.measure`; `--points` adds the points, `--convert` adds `mesh.convert` (standard) |
+| `<part>.sc`, `solidcraft_part_results.json` | the SolidCraft design and its measurements, when `solidcraft-cli` ran |
+| `prepare.json` | every step's counts, the part's health and size, deviations, the SolidCraft result |
+
+`solidcraft-cli` is `SOLIDCRAFT_CLI` if set, else the newest build in
+`D:\Projects\SolidCraft\bin\solidcraft-cli-*\`, else `PATH`;
+`--no-solidcraft` skips it. The exit code is 1 if the part is not closed or
+SolidCraft failed.
+
+On the white lid (`Project_20261109145213`, 2,350,998 triangles):
+
+| | Full merge into SolidCraft (`export`) | Prepared part |
+| --- | --- | --- |
+| triangles | 2,350,998 | 20,028 |
+| insert + measure | 13 s | 3.4 s |
+| design file | 239 MB (model cache not saved) | 3.4 MB |
+| closed in SolidCraft | no (93 edges on 3+ triangles) | yes, 22,638 mm^3 |
+| `mesh.convert` to a solid | not finished in 15 min (the 50k copy, reconstruct + repair) | 23 s (standard), 8 MB |
+| stray from the full merge | - | median 0.011 mm, 95 % within 0.041 mm |
+
+`prepare` itself took 2.5 minutes, most of it the first decimation stage.
+
 ### `scan_bridge export <result_dir> [--out DIR] [--part NAME]`
 
-Only for a folder whose `gate.json` passed. Writes into `<result_dir>\solidcraft\`:
+The full-resolution hand-off, for deviation work: it is 300+ MB and the full
+mesh slows SolidCraft to a crawl, so the pipeline does not write it unless
+`merge --full-export`. Only for a folder whose `gate.json` passed. Writes into
+`<result_dir>\solidcraft\`:
 
 | File | What |
 | --- | --- |

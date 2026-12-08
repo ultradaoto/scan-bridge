@@ -66,14 +66,14 @@ class MirroredPoseTest(unittest.TestCase):
 
 
 class PreflightTest(unittest.TestCase):
-    def test_single_scan_project_refused(self):
+    def test_single_scan_project_runs_alone(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             make_project(root / "projects", "Project_20261109171102", [("sF", "fused")])
-            code = main(["merge", "171102", "--projects-dir", str(root / "projects"), "--out", str(root / "out")])
-            self.assertEqual(code, 2)
-            gate = json.loads((root / "out" / "gate.json").read_text())
-            self.assertIn("needs at least two", gate["reasons"][0])
+            code = main(["merge", "171102", "--projects-dir", str(root / "projects"), "--out", str(root / "out"),
+                         "--dry-run"])
+            self.assertEqual(code, 0)
+            self.assertFalse((root / "out" / "gate.json").exists())
 
     def test_preview_only_project_refused(self):
         with tempfile.TemporaryDirectory() as d:

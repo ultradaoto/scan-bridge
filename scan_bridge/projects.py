@@ -234,7 +234,7 @@ def format_listing(projects: list[Project], root: Path) -> str:
         elif p.no_fused:
             head += "   ! NO Fused.ply"
         elif nf == 1:
-            head += "   (one fused scan: nothing to merge)"
+            head += "   (one fused scan: merge cleans and closes it alone)"
         lines.append(head)
         for s in p.sessions:
             lines.append(f"  {s.index}  {s.id:<30s} {describe_session(s)}")

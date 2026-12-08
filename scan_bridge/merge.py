@@ -91,8 +91,11 @@ def merge_project(project, out, reference=1, start_pose=None, stitch_args=(), co
 
     fused = project.fused_sessions
     reasons = []
-    if len(fused) < 2:
-        reasons.append(f"{project.name} has {len(fused)} session(s) with Fused.ply; a merge needs at least two")
+    if not fused:
+        reasons.append(f"{project.name} has no session with Fused.ply; fuse a scan in CrealityScan first")
+    elif len(fused) == 1 and start_pose is None:
+        reasons.append(f"{project.name} has one fused scan: nothing to merge (scan_bridge merge cleans and caps "
+                       "it on its own, see single.py)")
     elif not any(s.index == reference for s in fused):
         reasons.append(f"session {reference} has no Fused.ply; --reference must be one of "
                        + ", ".join(str(s.index) for s in fused))
@@ -127,7 +130,8 @@ def merge_project(project, out, reference=1, start_pose=None, stitch_args=(), co
         cmd = [str(tools["python"]), str(tools["stitch_with_pose"]), str(pose_file)]
     else:
         cmd = [str(tools["python"]), str(tools["stitch"])]
-    cmd += ["--reference", ref, "--detail", *details, "--out", str(out), *RECIPE, *stitch_args]
+    cmd += ["--reference", ref, *(["--detail", *details] if details else []), "--out", str(out), *RECIPE,
+            *stitch_args]
     context.update(command=cmd, inputs=staged)
     log("== Running " + " ".join(f'"{c}"' if " " in c else c for c in cmd))
     if dry_run:

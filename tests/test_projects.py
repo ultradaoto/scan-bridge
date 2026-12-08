@@ -61,7 +61,7 @@ class ProjectsTest(unittest.TestCase):
         self.assertIn("Project_20261109163828", text)
         self.assertIn("NO Fused.ply: preview point clouds only", text)
         self.assertIn("1 without Fused.ply (cannot be merged): Project_20261109163828", text)
-        self.assertIn("one fused scan: nothing to merge", text)
+        self.assertIn("one fused scan: merge cleans and closes it alone", text)
 
     def test_find_project_by_tail(self):
         self.assertEqual(find_project("145213", self.root).name, "Project_20261109145213")
