@@ -76,7 +76,7 @@ def stage_inputs(project, reference_index, out: Path, log=print, add=(), strip=T
     ``add``: more projects (rescans of the same part saved as projects of their own); their scans join
     as detail scans, named ``p<last 6 digits of the time stamp>_scanN`` so they never collide with the
     main project's."""
-    from .base import strip_platform
+    from .base import VERSION as PLATFORM_VERSION, strip_platform
     folder = out / "inputs"
     (folder / "raw").mkdir(parents=True, exist_ok=True)
     fused = sorted(project.fused_sessions, key=lambda s: (s.index != reference_index, s.index))
@@ -91,7 +91,8 @@ def stage_inputs(project, reference_index, out: Path, log=print, add=(), strip=T
         if not strip:
             shutil.copy2(raw, dst)
             platform = {"removed": False, "reason": "not checked (strip=False)"}
-        elif copied or not dst.is_file() or not note.is_file():
+        elif (copied or not dst.is_file() or not note.is_file()
+              or json.loads(note.read_text()).get("version") != PLATFORM_VERSION):
             platform = strip_platform(raw, dst, log=log, name=stem)
             note.write_text(json.dumps(platform, indent=2) + "\n")
         else:

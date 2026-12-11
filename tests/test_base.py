@@ -82,6 +82,23 @@ class PlatformTest(unittest.TestCase):
         size = np.sort(np.asarray(kept.get_oriented_bounding_box().extent))[::-1]
         np.testing.assert_allclose(size, [190, 85, 16], atol=1.0)
 
+    def test_part_standing_on_its_edge(self):
+        """Its own faces are bigger planes than the bit of platform the scanner sees: look past them."""
+        part = (open_tray(190, 85, 18, z0=0.0)                      # walls
+                + grid(190, 85, 2.0, z=18.0)                        # both faces, seen by a bridge scan
+                + grid(190, 85, 2.0, z=0.0, up=False))
+        part.rotate(o3d.geometry.get_rotation_matrix_from_xyz((np.pi / 2, 0, 0)), center=(0, 0, 0))
+        V = np.asarray(part.vertices)
+        part.translate((0, 0, 10.0 - V[:, 2].min()))                # standing on a long edge, 10 mm up
+        platform = grid(230, 50, 2.0)                               # only a strip of platform in view
+        scan = part + platform
+        scan.compute_vertex_normals()
+        info, kept = self.strip(scan)
+        self.assertTrue(info["removed"], info)
+        self.assertGreater(info["plane_rank"], 1)
+        size = np.sort(np.asarray(kept.get_oriented_bounding_box().extent))[::-1]
+        np.testing.assert_allclose(size, [190, 85, 18], atol=1.0)
+
     def test_a_parts_own_flat_face_is_kept(self):
         info, kept = self.strip(open_tray(120, 80, 6, z0=0.0))     # a plate: its big top face is the plane
         self.assertFalse(info["removed"])
