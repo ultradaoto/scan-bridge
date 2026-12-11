@@ -63,25 +63,46 @@ def _copy_if_changed(src: Path, dst: Path):
     return True
 
 
-def stage_inputs(project, reference_index, out: Path, log=print, add=()) -> list[dict]:
-    """Copy every Fused.ply into out/inputs, reference first, and record where each came from.
+def _tail(name: str) -> str:
+    from .projects import STAMP
+    m = STAMP.match(name)
+    return (m.group(1) if m else name)[-6:]
+
+
+def stage_inputs(project, reference_index, out: Path, log=print, add=(), strip=True) -> list[dict]:
+    """Copy every Fused.ply into out/inputs/raw, reference first, and record where each came from; the
+    copy the merge reads, out/inputs/<stem>.ply, has the platform the part stood on cut away (base.py).
 
     ``add``: more projects (rescans of the same part saved as projects of their own); their scans join
-    as detail scans, named ``p<last 6 digits>_scanN`` so they never collide with the main project's."""
+    as detail scans, named ``p<last 6 digits of the time stamp>_scanN`` so they never collide with the
+    main project's."""
+    from .base import strip_platform
     folder = out / "inputs"
-    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "raw").mkdir(parents=True, exist_ok=True)
     fused = sorted(project.fused_sessions, key=lambda s: (s.index != reference_index, s.index))
     entries = [(project, s, f"scan{s.index}") for s in fused]
-    entries += [(p, s, f"p{p.name[-6:]}_scan{s.index}") for p in add for s in p.fused_sessions]
+    entries += [(p, s, f"p{_tail(p.name)}_scan{s.index}") for p in add for s in p.fused_sessions]
     staged = []
     for p, s, stem in entries:
-        dst = folder / f"{stem}.ply"
-        copied = _copy_if_changed(s.fused, dst)
+        raw, dst = folder / "raw" / f"{stem}.ply", folder / f"{stem}.ply"
+        note = folder / "raw" / f"{stem}.platform.json"
+        copied = _copy_if_changed(s.fused, raw)
         log(f"  {'copied' if copied else 'reusing'} {p.name} session {s.index} {s.id} -> {dst.name}")
+        if not strip:
+            shutil.copy2(raw, dst)
+            platform = {"removed": False, "reason": "not checked (strip=False)"}
+        elif copied or not dst.is_file() or not note.is_file():
+            platform = strip_platform(raw, dst, log=log, name=stem)
+            note.write_text(json.dumps(platform, indent=2) + "\n")
+        else:
+            platform = json.loads(note.read_text())
+            if platform.get("removed"):
+                log(f"  {stem}: platform already cut away")
         main_ref = p is project and s.index == reference_index
         staged.append({"name": dst.stem, "file": str(dst), "role": "reference" if main_ref else "detail",
                        "project": p.name, "session_index": s.index, "session_id": s.id, "source": str(s.fused),
-                       "bytes": s.fused.stat().st_size, "triangles": s.fused_header.faces if s.fused_header else None})
+                       "bytes": s.fused.stat().st_size, "triangles": s.fused_header.faces if s.fused_header else None,
+                       "platform_removed": bool(platform.get("removed")), "platform": platform})
     (folder / "inputs.json").write_text(json.dumps({"project": project.name, "added_projects": [p.name for p in add],
                                                     "scans": staged}, indent=2) + "\n")
     return staged

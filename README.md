@@ -90,9 +90,15 @@ folder. The merge:
    fused scan, and a `--start-pose` that is not a proper rotation: det(R) <= 0
    is a mirror image, which ICP keeps and symmetric checks miss. A project with
    one fused scan takes the one-scan path instead (below);
-2. copies each `Fused.ply` to `<out>/inputs/scanN.ply` (N = session number;
-   CrealityScan's own files are only read) and records the mapping in
-   `inputs/inputs.json`;
+2. copies each `Fused.ply` to `<out>/inputs/raw/scanN.ply` (N = session
+   number; CrealityScan's own files are only read), records the mapping in
+   `inputs/inputs.json`, and writes the copy the merge reads,
+   `<out>/inputs/scanN.ply`, with **the platform the part stood on cut away**
+   (`base.py`). A platform scanned with marker tracking otherwise rules the
+   alignment: the scans line up platform on platform. A plane counts as a
+   platform only if it holds 10 % of the scan, faces the rest of it (the part
+   stands on it) and is at least 1.5 times as wide as the part, so a part's own
+   flat face or the floor inside a shell is never cut;
 3. runs `stitch_scans.py --res 0.2 --trim-edges 1.5 --min-piece 0.01` in the
    merge venv (or `stitch_with_pose.py` with a checked start pose; two-scan
    projects only), logging to `<out>/run.log`. Arguments after `--` are passed
