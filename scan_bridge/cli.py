@@ -47,6 +47,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--out", type=Path, help="result folder (default: <home>/result_bridge/<project>)")
     p.add_argument("--reference", type=int, default=1, metavar="N",
                    help="session number (as `list` shows it) to use as the reference scan (default 1)")
+    p.add_argument("--support", action="append", default=[], metavar="N=MM",
+                   help="scan N was propped on a support (putty, a rod): also cut everything less than MM above "
+                        "its platform (repeatable; `new` reruns keep it)")
     p.add_argument("--start-pose", type=Path, metavar="T.npy",
                    help="hand-checked 4x4 start pose for the detail scan (two-scan projects); refused if mirrored")
     p.add_argument("--compare-to", type=Path, metavar="DIR",
@@ -190,6 +193,8 @@ def _new(args) -> int:
         ref = (gates[p.name] or {}).get("reference_session")
         if ref and ref != 1 and any(s.index == ref for s in p.fused_sessions):
             argv += ["--reference", str(ref)]             # keep the reference the last merge used
+        for n, mm in ((gates[p.name] or {}).get("supports") or {}).items():
+            argv += ["--support", f"{n}={mm:g}"]
         for name in (gates[p.name] or {}).get("added_projects", []):
             if name in by_name:
                 argv += ["--add", name]
@@ -269,9 +274,15 @@ def main(argv=None) -> int:
                 print()
                 return _prepare(args, out, args.part or project.name)
             return 0
+        try:
+            supports = {int(k): float(v) for k, v in (x.split("=", 1) for x in args.support)}
+        except ValueError:
+            print(f"--support takes N=MM (session number = millimetres), got {args.support}", file=sys.stderr)
+            return 2
         gate = merge_project(project, out, reference=args.reference, start_pose=args.start_pose,
                              stitch_args=passthrough, compare_to=args.compare_to,
-                             compare_tolerance=args.compare_tolerance, dry_run=args.dry_run, add=add)
+                             compare_tolerance=args.compare_tolerance, dry_run=args.dry_run, add=add,
+                             supports=supports)
         if args.dry_run:
             return 0
         print()

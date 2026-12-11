@@ -69,14 +69,18 @@ def _tail(name: str) -> str:
     return (m.group(1) if m else name)[-6:]
 
 
-def stage_inputs(project, reference_index, out: Path, log=print, add=(), strip=True) -> list[dict]:
+def stage_inputs(project, reference_index, out: Path, log=print, add=(), strip=True, supports=None) -> list[dict]:
     """Copy every Fused.ply into out/inputs/raw, reference first, and record where each came from; the
     copy the merge reads, out/inputs/<stem>.ply, has the platform the part stood on cut away (base.py).
 
     ``add``: more projects (rescans of the same part saved as projects of their own); their scans join
     as detail scans, named ``p<last 6 digits of the time stamp>_scanN`` so they never collide with the
-    main project's."""
+    main project's.
+
+    ``supports``: {session number: mm} of the main project; that scan also loses everything less than mm
+    above its platform (the support the part was propped on)."""
     from .base import VERSION as PLATFORM_VERSION, strip_platform
+    supports = {int(k): float(v) for k, v in (supports or {}).items()}
     folder = out / "inputs"
     (folder / "raw").mkdir(parents=True, exist_ok=True)
     fused = sorted(project.fused_sessions, key=lambda s: (s.index != reference_index, s.index))
@@ -87,13 +91,15 @@ def stage_inputs(project, reference_index, out: Path, log=print, add=(), strip=T
         raw, dst = folder / "raw" / f"{stem}.ply", folder / f"{stem}.ply"
         note = folder / "raw" / f"{stem}.platform.json"
         copied = _copy_if_changed(s.fused, raw)
+        support = supports.get(s.index) if p is project else None
         log(f"  {'copied' if copied else 'reusing'} {p.name} session {s.index} {s.id} -> {dst.name}")
         if not strip:
             shutil.copy2(raw, dst)
             platform = {"removed": False, "reason": "not checked (strip=False)"}
         elif (copied or not dst.is_file() or not note.is_file()
-              or json.loads(note.read_text()).get("version") != PLATFORM_VERSION):
-            platform = strip_platform(raw, dst, log=log, name=stem)
+              or json.loads(note.read_text()).get("version") != PLATFORM_VERSION
+              or json.loads(note.read_text()).get("support_cut_mm") != support):
+            platform = strip_platform(raw, dst, log=log, name=stem, support_mm=support)
             note.write_text(json.dumps(platform, indent=2) + "\n")
         else:
             platform = json.loads(note.read_text())
@@ -110,7 +116,7 @@ def stage_inputs(project, reference_index, out: Path, log=print, add=(), strip=T
 
 
 def merge_project(project, out, reference=1, start_pose=None, stitch_args=(), compare_to=None,
-                  compare_tolerance=None, home=None, dry_run=False, add=(), log=print) -> dict:
+                  compare_tolerance=None, home=None, dry_run=False, add=(), log=print, supports=None) -> dict:
     """Run the recipe merge on a project (plus the scans of any ``add`` projects) and return the gate
     verdict (also written to out/gate.json). If only the Poisson surface failed, the fallback cuts the
     merge back to the scanned surface (fallback.py)."""
@@ -119,7 +125,8 @@ def merge_project(project, out, reference=1, start_pose=None, stitch_args=(), co
     for name in STALE:                       # never gate a crashed run on an earlier run's files
         (out / name).unlink(missing_ok=True)
     context = {"project": project.name, "project_dir": str(project.dir), "reference_session": reference,
-               "added_projects": [p.name for p in add]}
+               "added_projects": [p.name for p in add],
+               "supports": {str(k): float(v) for k, v in (supports or {}).items()}}
 
     fused = project.fused_sessions + [s for p in add for s in p.fused_sessions]
     reasons = []
@@ -154,7 +161,7 @@ def merge_project(project, out, reference=1, start_pose=None, stitch_args=(), co
     tools = merge_tools(home)
     log(f"== Staging {len(fused)} fused scans from {project.dir}"
         + (" and " + ", ".join(p.name for p in add) if add else ""))
-    staged = stage_inputs(project, reference, out, log=log, add=add)
+    staged = stage_inputs(project, reference, out, log=log, add=add, supports=supports)
     ref, details = staged[0]["file"], [s["file"] for s in staged[1:]]
 
     if pose is not None:

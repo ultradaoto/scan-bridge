@@ -81,7 +81,7 @@ Every project, its sessions in `project.obp` order, and what each session holds:
 
 Session numbers in the listing are what `merge --reference` takes.
 
-### `scan_bridge merge <project> [--add PROJECT] [--reference N] [--start-pose T.npy] [--compare-to DIR] [-- stitch args]`
+### `scan_bridge merge <project> [--add PROJECT] [--reference N] [--support N=MM] [--start-pose T.npy] [--compare-to DIR] [-- stitch args]`
 
 `<project>` is `Project_20261109145213`, a unique tail such as `145213`, or the
 folder. The merge:
@@ -98,7 +98,13 @@ folder. The merge:
    alignment: the scans line up platform on platform. A plane counts as a
    platform only if it holds 10 % of the scan, faces the rest of it (the part
    stands on it) and is at least 1.5 times as wide as the part, so a part's own
-   flat face or the floor inside a shell is never cut;
+   flat face or the floor inside a shell is never cut. The four largest planes
+   are tried (a part on its edge shows its own faces as bigger planes), a flat
+   base under the platform (a turntable disc on its base) is left out of
+   "faces the rest", and after a cut the check runs again, for a parallel
+   platform only. `--support N=MM` also cuts everything less than MM above the
+   platform from scan N: the putty or rod the part was propped on, which no
+   plane test can tell from the part (the other scans supply what goes with it);
 3. runs `stitch_scans.py --res 0.2 --trim-edges 1.5 --min-piece 0.01` in the
    merge venv (or `stitch_with_pose.py` with a checked start pose; two-scan
    projects only), logging to `<out>/run.log`. Arguments after `--` are passed
@@ -110,6 +116,12 @@ folder. The merge:
 5. on a pass or a fallback, prepares the design-ready part (see `prepare`; its
    options are taken here too), unless `--no-prepare`. `--full-export` also
    writes the full-resolution hand-off (see `export`; a pass only).
+
+Flipped scans of a thin or shell-like part (top up, then bottom up) share only
+their edges, and every good fit between them puts one half inside the other.
+Scan the part once on its edge so both faces show, and merge with that scan as
+`--reference N`. `new` reruns keep `--reference` and `--support`; arguments
+after `--` are not kept.
 
 `--add PROJECT` (repeatable) merges in the fused scans of another project,
 a rescan of the same part saved on its own (see "Filling the gaps" above).

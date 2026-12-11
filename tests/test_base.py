@@ -48,14 +48,14 @@ class PlatformTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def strip(self, mesh, rotate=True):
+    def strip(self, mesh, rotate=True, support_mm=None):
         from scan_bridge.base import strip_platform
         if rotate:                                              # the scanner's frame is never square
             mesh.rotate(o3d.geometry.get_rotation_matrix_from_xyz((0.4, -0.7, 1.1)), center=(0, 0, 0))
             mesh.translate((30.0, -12.0, 250.0))
         src, dst = self.dir / "scan.ply", self.dir / "scan_staged.ply"
         o3d.io.write_triangle_mesh(str(src), mesh)
-        info = strip_platform(src, dst, log=lambda *_: None, name="scan1")
+        info = strip_platform(src, dst, log=lambda *_: None, name="scan1", support_mm=support_mm)
         return info, o3d.io.read_triangle_mesh(str(dst))
 
     def test_part_on_a_riser_over_a_platform(self):
@@ -98,6 +98,40 @@ class PlatformTest(unittest.TestCase):
         self.assertGreater(info["plane_rank"], 1)
         size = np.sort(np.asarray(kept.get_oriented_bounding_box().extent))[::-1]
         np.testing.assert_allclose(size, [190, 85, 18], atol=1.0)
+
+    def test_turntable_on_a_base(self):
+        """The disc the part sits on stands 13.5 mm over a base ring: both go, the part stays."""
+        base = grid(300, 300, 3.0)
+        V, F = np.asarray(base.vertices), np.asarray(base.triangles)
+        base.triangles = o3d.utility.Vector3iVector(F[np.linalg.norm(V[F].mean(axis=1)[:, :2], axis=1) > 80])
+        base.remove_unreferenced_vertices()
+        disc = grid(150, 150, 2.0, z=13.5)
+        V, F = np.asarray(disc.vertices), np.asarray(disc.triangles)
+        disc.triangles = o3d.utility.Vector3iVector(F[np.linalg.norm(V[F].mean(axis=1)[:, :2], axis=1) < 75])
+        disc.remove_unreferenced_vertices()
+        scan = base + disc + open_tray(80, 33, 12, z0=15.5)
+        scan.compute_vertex_normals()
+        info, kept = self.strip(scan)
+        self.assertTrue(info["removed"], info)
+        size = np.sort(np.asarray(kept.get_oriented_bounding_box().extent))[::-1]
+        np.testing.assert_allclose(size, [80, 33, 12], atol=1.0)
+        lo, _ = info["part_above_platform_mm"]
+        self.assertAlmostEqual(lo, 2.0, delta=1.0)                  # measured from the disc, not the base
+
+    def test_support_under_the_part(self):
+        """A rod the part was propped on is no platform; --support cuts it."""
+        rod = o3d.geometry.TriangleMesh.create_cylinder(radius=3, height=100, resolution=40, split=20)
+        rod.rotate(o3d.geometry.get_rotation_matrix_from_xyz((0, np.pi / 2, 0)), center=(0, 0, 0))
+        rod.translate((0, 0, 3.0))
+        scan = grid(260, 260, 2.0) + rod + open_tray(80, 33, 10, z0=6.0)
+        scan.compute_vertex_normals()
+        info, kept = self.strip(o3d.geometry.TriangleMesh(scan))
+        size = np.sort(np.asarray(kept.get_oriented_bounding_box().extent))[::-1]
+        self.assertGreater(size[0], 95)                             # the rod is still there
+        info, kept = self.strip(scan, support_mm=6.5)
+        self.assertEqual(info["support_cut_mm"], 6.5)
+        size = np.sort(np.asarray(kept.get_oriented_bounding_box().extent))[::-1]
+        np.testing.assert_allclose(size, [80, 33, 9.5], atol=1.0)
 
     def test_a_parts_own_flat_face_is_kept(self):
         info, kept = self.strip(open_tray(120, 80, 6, z0=0.0))     # a plate: its big top face is the plane
