@@ -81,7 +81,7 @@ Every project, its sessions in `project.obp` order, and what each session holds:
 
 Session numbers in the listing are what `merge --reference` takes.
 
-### `scan_bridge merge <project> [--add PROJECT] [--reference N] [--support N=MM] [--start-pose T.npy] [--compare-to DIR] [-- stitch args]`
+### `scan_bridge merge <project> [--add PROJECT] [--reference N] [--support N=MM] [--leave-out N] [--start-pose T.npy] [--compare-to DIR] [-- stitch args]`
 
 `<project>` is `Project_20261109145213`, a unique tail such as `145213`, or the
 folder. The merge:
@@ -122,6 +122,12 @@ their edges, and every good fit between them puts one half inside the other.
 Scan the part once on its edge so both faces show, and merge with that scan as
 `--reference N`. `new` reruns keep `--reference` and `--support`; arguments
 after `--` are not kept.
+
+`--leave-out N` (repeatable) merges without scan N, which stays in the
+project: a scan that disagrees with the rest because a thin part flexed on
+its support, or one whose surface bridges holes the other scans show open.
+The reference cannot be left out. `gate.json` records it as `left_out`, and
+`new` keeps it out on a rerun and does not count it as a new scan.
 
 `--add PROJECT` (repeatable) merges in the fused scans of another project,
 a rescan of the same part saved on its own (see "Filling the gaps" above).
