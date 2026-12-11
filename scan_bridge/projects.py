@@ -111,7 +111,7 @@ class Project:
 
     @property
     def created(self) -> datetime | None:
-        m = re.fullmatch(r"Project_(\d{14})", self.name)
+        m = STAMP.match(self.name)
         if not m:
             return None
         try:
@@ -180,8 +180,19 @@ def scan_projects(root=None) -> list[Project]:
     return [read_project(d) for d in sorted(root.iterdir()) if d.is_dir() and (d / "project.obp").exists()]
 
 
+STAMP = re.compile(r"Project_(\d{14})(?![0-9])")      # also matches a renamed "Project_<stamp>-lid-v2"
+
+
+def _matches(name: str, spec: str) -> bool:
+    """A unique tail of the name (145213, or lid-v2 of a renamed project) or of its time stamp."""
+    m = STAMP.match(name)
+    return name.endswith(spec) or bool(m and m.group(1).endswith(spec))
+
+
 def find_project(spec, root=None) -> Project:
-    """A project by folder path, full name (Project_20261109145213) or a unique tail of it (145213)."""
+    """A project by folder path, full name (Project_20261109145213), a unique tail of its name or time
+    stamp (145213), or of a name CrealityScan was given a label in (Project_20261210155456-calc-v2:
+    155456 or calc-v2)."""
     path = Path(spec)
     if path.is_dir() and (path / "project.obp").exists():
         return read_project(path)
@@ -189,7 +200,7 @@ def find_project(spec, root=None) -> Project:
     exact = root / str(spec)
     if (exact / "project.obp").exists():
         return read_project(exact)
-    hits = [d for d in sorted(root.iterdir()) if d.is_dir() and d.name.endswith(str(spec))
+    hits = [d for d in sorted(root.iterdir()) if d.is_dir() and _matches(d.name, str(spec))
             and (d / "project.obp").exists()] if root.is_dir() else []
     if len(hits) == 1:
         return read_project(hits[0])

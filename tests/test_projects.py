@@ -72,6 +72,15 @@ class ProjectsTest(unittest.TestCase):
         with self.assertRaises(LookupError):
             find_project("0000", self.root)            # 180000 and 190000: ambiguous
 
+    def test_renamed_project(self):
+        make_project(self.root, "Project_20261210155456-fullclosecalc-v2", [("sA", "fused"), ("sB", "preview")])
+        for spec in ("155456", "fullclosecalc-v2", "Project_20261210155456-fullclosecalc-v2"):
+            self.assertEqual(find_project(spec, self.root).name, "Project_20261210155456-fullclosecalc-v2")
+        p = find_project("155456", self.root)
+        self.assertEqual(p.created.isoformat(), "2026-12-10T15:54:56")
+        self.assertIn("Project_20261210155456-fullclosecalc-v2  2026-12-10 15:54",
+                      format_listing(scan_projects(self.root), self.root))
+
     def test_nothing_is_written(self):
         before = sorted((p, p.stat().st_mtime_ns) for p in self.root.rglob("*") if p.is_file())
         scan_projects(self.root)
