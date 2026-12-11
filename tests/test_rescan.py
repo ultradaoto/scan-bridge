@@ -154,12 +154,12 @@ class RescanDetectionTest(unittest.TestCase):
             os.environ["SCAN_BRIDGE_HOME"] = self._env
         self.tmp.cleanup()
 
-    def done_before(self, name, session_ids, passed=True, added=()):
+    def done_before(self, name, session_ids, passed=True, added=(), reference=1):
         res = self.home / "result_bridge" / name
         (res / "part").mkdir(parents=True)
         (res / "part" / "prepare.json").write_text("{}")
         (res / "gate.json").write_text(json.dumps({
-            "pass": passed, "added_projects": list(added),
+            "pass": passed, "added_projects": list(added), "reference_session": reference,
             "inputs": [{"name": f"scan{k}", "session_id": sid} for k, sid in enumerate(session_ids, 1)]}))
 
     def test_scans_changed(self):
@@ -189,6 +189,25 @@ class RescanDetectionTest(unittest.TestCase):
         self.assertIn("1 project(s) to run: Project_20261203110000 (1 new scan added since the last merge)", text)
         self.assertIn("Project_20261203100000  merged into Project_20261203090000", text)
         self.assertIn("Project_20261203120000  done before", text)
+
+    def test_rerun_keeps_the_reference(self):
+        from unittest import mock
+        make_project(self.projects, "Project_20261204090000", [("sA", "fused"), ("sB", "fused"), ("sC", "fused")])
+        self.done_before("Project_20261204090000", ["sA", "sB"], reference=2)   # sC added since
+        calls = []
+        real_main = main
+
+        def spy(argv=None):
+            if argv and argv[0] == "merge":
+                calls.append(argv)                          # a real merge clears the old part
+                (self.home / "result_bridge" / argv[1] / "part" / "prepare.json").unlink()
+                return 1
+            return real_main(argv)
+        with mock.patch("scan_bridge.cli.main", side_effect=spy):
+            run(["new", "--projects-dir", str(self.projects), "--no-solidcraft"])
+        self.assertEqual(len(calls), 1)
+        self.assertIn("--reference", calls[0])
+        self.assertEqual(calls[0][calls[0].index("--reference") + 1], "2")
 
 
 if __name__ == "__main__":

@@ -187,6 +187,9 @@ def _new(args) -> int:
     for p in todo:
         print(f"\n######## {p.name}" + (f"  ({why[p.name]})" if p.name in why else ""))
         argv = ["merge", p.name, "--triangles", str(args.triangles)]
+        ref = (gates[p.name] or {}).get("reference_session")
+        if ref and ref != 1 and any(s.index == ref for s in p.fused_sessions):
+            argv += ["--reference", str(ref)]             # keep the reference the last merge used
         for name in (gates[p.name] or {}).get("added_projects", []):
             if name in by_name:
                 argv += ["--add", name]
