@@ -69,7 +69,8 @@ def _tail(name: str) -> str:
     return (m.group(1) if m else name)[-6:]
 
 
-def stage_inputs(project, reference_index, out: Path, log=print, add=(), strip=True, supports=None) -> list[dict]:
+def stage_inputs(project, reference_index, out: Path, log=print, add=(), strip=True, supports=None,
+                 leave_out=()) -> list[dict]:
     """Copy every Fused.ply into out/inputs/raw, reference first, and record where each came from; the
     copy the merge reads, out/inputs/<stem>.ply, has the platform the part stood on cut away (base.py).
 
@@ -83,7 +84,8 @@ def stage_inputs(project, reference_index, out: Path, log=print, add=(), strip=T
     supports = {int(k): float(v) for k, v in (supports or {}).items()}
     folder = out / "inputs"
     (folder / "raw").mkdir(parents=True, exist_ok=True)
-    fused = sorted(project.fused_sessions, key=lambda s: (s.index != reference_index, s.index))
+    fused = sorted((s for s in project.fused_sessions if s.index not in set(leave_out)),
+                   key=lambda s: (s.index != reference_index, s.index))
     entries = [(project, s, f"scan{s.index}") for s in fused]
     entries += [(p, s, f"p{_tail(p.name)}_scan{s.index}") for p in add for s in p.fused_sessions]
     staged = []
@@ -116,7 +118,8 @@ def stage_inputs(project, reference_index, out: Path, log=print, add=(), strip=T
 
 
 def merge_project(project, out, reference=1, start_pose=None, stitch_args=(), compare_to=None,
-                  compare_tolerance=None, home=None, dry_run=False, add=(), log=print, supports=None) -> dict:
+                  compare_tolerance=None, home=None, dry_run=False, add=(), log=print, supports=None,
+                  leave_out=()) -> dict:
     """Run the recipe merge on a project (plus the scans of any ``add`` projects) and return the gate
     verdict (also written to out/gate.json). If only the Poisson surface failed, the fallback cuts the
     merge back to the scanned surface (fallback.py)."""
@@ -126,10 +129,14 @@ def merge_project(project, out, reference=1, start_pose=None, stitch_args=(), co
         (out / name).unlink(missing_ok=True)
     context = {"project": project.name, "project_dir": str(project.dir), "reference_session": reference,
                "added_projects": [p.name for p in add],
-               "supports": {str(k): float(v) for k, v in (supports or {}).items()}}
+               "supports": {str(k): float(v) for k, v in (supports or {}).items()},
+               "left_out": sorted(int(n) for n in leave_out)}
 
-    fused = project.fused_sessions + [s for p in add for s in p.fused_sessions]
+    fused = [s for s in project.fused_sessions if s.index not in set(leave_out)] \
+        + [s for p in add for s in p.fused_sessions]
     reasons = []
+    if reference in set(leave_out):
+        reasons.append(f"the reference scan (session {reference}) is also left out")
     if not fused:
         reasons.append(f"{project.name} has no session with Fused.ply; fuse a scan in CrealityScan first")
     elif len(fused) == 1 and start_pose is None:
@@ -161,7 +168,7 @@ def merge_project(project, out, reference=1, start_pose=None, stitch_args=(), co
     tools = merge_tools(home)
     log(f"== Staging {len(fused)} fused scans from {project.dir}"
         + (" and " + ", ".join(p.name for p in add) if add else ""))
-    staged = stage_inputs(project, reference, out, log=log, add=add, supports=supports)
+    staged = stage_inputs(project, reference, out, log=log, add=add, supports=supports, leave_out=leave_out)
     ref, details = staged[0]["file"], [s["file"] for s in staged[1:]]
 
     if pose is not None:

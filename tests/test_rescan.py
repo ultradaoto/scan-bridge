@@ -154,13 +154,13 @@ class RescanDetectionTest(unittest.TestCase):
             os.environ["SCAN_BRIDGE_HOME"] = self._env
         self.tmp.cleanup()
 
-    def done_before(self, name, session_ids, passed=True, added=(), reference=1):
+    def done_before(self, name, session_ids, passed=True, added=(), reference=1, **extra):
         res = self.home / "result_bridge" / name
         (res / "part").mkdir(parents=True)
         (res / "part" / "prepare.json").write_text("{}")
         (res / "gate.json").write_text(json.dumps({
             "pass": passed, "added_projects": list(added), "reference_session": reference,
-            "inputs": [{"name": f"scan{k}", "session_id": sid} for k, sid in enumerate(session_ids, 1)]}))
+            "inputs": [{"name": f"scan{k}", "session_id": sid} for k, sid in enumerate(session_ids, 1)], **extra}))
 
     def test_scans_changed(self):
         p = read_project(make_project(self.projects, "Project_20261203090000", [("sA", "fused"), ("sB", "fused")]))
@@ -175,6 +175,15 @@ class RescanDetectionTest(unittest.TestCase):
         self.assertIn("1 new scan added", scans_changed(p, merged, by_name))     # the added project's scan
         merged["inputs"].append({"session_id": "sC"})
         self.assertEqual(scans_changed(p, merged, by_name), "")
+
+    def test_a_left_out_scan_is_not_new(self):
+        p = read_project(make_project(self.projects, "Project_20261203090000",
+                                      [("sA", "fused"), ("sB", "fused"), ("sC", "fused")]))
+        c = next(x for x in p.fused_sessions if x.id == "sC")
+        gate = {"inputs": [{"session_id": "sA"}, {"session_id": "sB"}], "left_out": [c.index]}
+        self.assertEqual(scans_changed(p, gate, {p.name: p}), "")
+        gate["left_out"] = []
+        self.assertIn("1 new scan added", scans_changed(p, gate, {p.name: p}))
 
     def test_new_reruns_a_project_that_gained_a_scan(self):
         make_project(self.projects, "Project_20261203090000", [("sA", "fused"), ("sB", "fused")])
@@ -193,7 +202,8 @@ class RescanDetectionTest(unittest.TestCase):
     def test_rerun_keeps_the_reference(self):
         from unittest import mock
         make_project(self.projects, "Project_20261204090000", [("sA", "fused"), ("sB", "fused"), ("sC", "fused")])
-        self.done_before("Project_20261204090000", ["sA", "sB"], reference=2)   # sC added since
+        self.done_before("Project_20261204090000", ["sA", "sB"], reference=2,   # sC added since
+                         supports={"2": 7.0}, left_out=[1])
         calls = []
         real_main = main
 
@@ -208,6 +218,8 @@ class RescanDetectionTest(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertIn("--reference", calls[0])
         self.assertEqual(calls[0][calls[0].index("--reference") + 1], "2")
+        self.assertEqual(calls[0][calls[0].index("--support") + 1], "2=7")
+        self.assertEqual(calls[0][calls[0].index("--leave-out") + 1], "1")
 
 
 if __name__ == "__main__":

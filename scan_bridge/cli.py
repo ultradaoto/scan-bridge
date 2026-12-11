@@ -50,6 +50,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--support", action="append", default=[], metavar="N=MM",
                    help="scan N was propped on a support (putty, a rod): also cut everything less than MM above "
                         "its platform (repeatable; `new` reruns keep it)")
+    p.add_argument("--leave-out", action="append", default=[], type=int, metavar="N",
+                   help="leave scan N out of the merge (it disagrees with the rest: the part flexed, or the scan "
+                        "closed a hole); repeatable; `new` reruns keep it")
     p.add_argument("--start-pose", type=Path, metavar="T.npy",
                    help="hand-checked 4x4 start pose for the detail scan (two-scan projects); refused if mirrored")
     p.add_argument("--compare-to", type=Path, metavar="DIR",
@@ -143,7 +146,8 @@ def scans_changed(project, gate: dict | None, by_name: dict) -> str:
     if not gate or not gate.get("inputs"):
         return ""
     before = {i.get("session_id") for i in gate["inputs"]}
-    now = {s.id for s in project.fused_sessions}
+    left_out = set(gate.get("left_out") or [])
+    now = {s.id for s in project.fused_sessions if s.index not in left_out}
     for name in gate.get("added_projects", []):
         if name in by_name:
             now |= {s.id for s in by_name[name].fused_sessions}
@@ -195,6 +199,8 @@ def _new(args) -> int:
             argv += ["--reference", str(ref)]             # keep the reference the last merge used
         for n, mm in ((gates[p.name] or {}).get("supports") or {}).items():
             argv += ["--support", f"{n}={mm:g}"]
+        for n in (gates[p.name] or {}).get("left_out") or []:
+            argv += ["--leave-out", str(n)]
         for name in (gates[p.name] or {}).get("added_projects", []):
             if name in by_name:
                 argv += ["--add", name]
@@ -259,7 +265,8 @@ def main(argv=None) -> int:
                       file=sys.stderr)
                 return 2
         out = args.out or (home_dir() / "result_bridge" / project.name)
-        if not add and len(project.fused_sessions) == 1 and args.start_pose is None and not passthrough:
+        if (not add and len(project.fused_sessions) == 1 and args.start_pose is None and not passthrough
+                and not args.leave_out):
             from .single import single_scan
             if args.dry_run:
                 print(f"{project.name} has one fused scan: it would be cleaned and capped, not merged")
@@ -282,7 +289,7 @@ def main(argv=None) -> int:
         gate = merge_project(project, out, reference=args.reference, start_pose=args.start_pose,
                              stitch_args=passthrough, compare_to=args.compare_to,
                              compare_tolerance=args.compare_tolerance, dry_run=args.dry_run, add=add,
-                             supports=supports)
+                             supports=supports, leave_out=args.leave_out)
         if args.dry_run:
             return 0
         print()
