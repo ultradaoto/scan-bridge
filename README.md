@@ -1,14 +1,25 @@
-# scan_bridge
+# scan-bridge
 
-Reads CrealityScan project folders, merges a project's scans with the existing
-`stitch_scans.py` behind a numeric quality gate, and turns the result into a
-design-ready part for SolidCraft: a light, closed mesh (20,000 triangles by
-default) laid square on the axes, inserted into a SolidCraft design.
+Reads 3D scanner project folders (CrealityScan) or scan meshes, merges scans
+behind a numeric quality gate (`stitch_scans.py` bundled), and turns the result
+into a design-ready part for SolidCraft: a light, closed mesh (20,000 triangles
+by default) laid square on the axes, inserted into a SolidCraft `.sc` design.
+
+## Install
+
+```bash
+pip install -e ".[mesh]"
+scan-bridge --help
+```
+
+Set `SOLIDCRAFT_CLI` (or put `solidcraft-cli` on `PATH`) to write `.sc` designs
+directly. Set `SCAN_BRIDGE_PROJECTS` if your CrealityScan projects live outside
+`%LOCALAPPDATA%\Creality\CrealityScan\Projects`.
 
 After a scanning session, one command runs every project that has no part yet:
 
-```
-scan_bridge.cmd new --convert
+```bash
+scan-bridge new --convert
 ```
 
 For each project it merges the scans (or, for a one-scan project, cleans the
@@ -277,14 +288,8 @@ non-manifold vertices. Poisson output is closed but can carry a few of these
 (the white lid: 47 such edges in the full mesh, 7 non-manifold vertices in the
 50k copy), so `mesh.convert` may need `repair: true`.
 
-A Windows `solidcraft-cli` (0.58.0, built on the Forgejo runner from branch
-`ci/forgejo-solidcraft-cli-windows` of the owner's fork) is at
-`D:\Projects\SolidCraft\bin\solidcraft-cli-4163bc0649df-5\`. On the white lid the
-script ran headless in 13 s, both steps succeeded, and the saved design reopened
-with the scanned points on the mesh body at a 0.0013 mm median (see the result's
-`handoff.json`). SolidCraft measured that mesh body as not closed.
-Command and parameter names were taken from SolidCraft's sources
-(`crates/engine/src/cmd/file.rs`, `point_cloud.rs`, `mesh.rs`, `docs/scripts.md`).
+Command and parameter names follow SolidCraft's CLI command registry
+(`solidcraft-cli commands`).
 
 ## Tests
 

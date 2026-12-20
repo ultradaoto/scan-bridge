@@ -267,7 +267,7 @@ def _scene(mesh):
 
 
 def find_solidcraft_cli() -> str | None:
-    """SOLIDCRAFT_CLI, else the newest Forgejo build under D:\\Projects\\SolidCraft\\bin, else PATH."""
+    """SOLIDCRAFT_CLI, else the newest local build under D:\\Projects\\SolidCraft\\bin, else PATH."""
     env = os.environ.get("SOLIDCRAFT_CLI")
     if env:
         return env if Path(env).is_file() else None

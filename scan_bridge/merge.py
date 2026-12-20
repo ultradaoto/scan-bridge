@@ -19,6 +19,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -37,9 +38,16 @@ def home_dir() -> Path:
 
 def merge_tools(home=None) -> dict:
     home = Path(home) if home else home_dir()
-    py = home / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    tools = {"home": home, "python": py, "stitch": home / "stitch_scans.py",
-             "stitch_with_pose": home / "stitch_with_pose.py"}
+    bundled = Path(__file__).resolve().parent
+    venv_py = home / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    py = venv_py if venv_py.is_file() else Path(sys.executable)
+    stitch = home / "stitch_scans.py"
+    if not stitch.is_file():
+        stitch = bundled / "stitch_scans.py"
+    stitch_pose = home / "stitch_with_pose.py"
+    if not stitch_pose.is_file():
+        stitch_pose = bundled / "stitch_with_pose.py"
+    tools = {"home": home, "python": py, "stitch": stitch, "stitch_with_pose": stitch_pose}
     missing = [str(v) for k, v in tools.items() if k != "home" and not v.exists()]
     if missing:
         raise FileNotFoundError("merge tools not found: " + ", ".join(missing)

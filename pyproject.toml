@@ -13,10 +13,10 @@ requires-python = ">=3.10"
 dependencies = ["numpy"]
 
 [project.optional-dependencies]
-# compare and export read meshes; the merge itself runs stitch_scans.py in its own venv
-mesh = ["open3d>=0.18"]
+mesh = ["open3d>=0.18", "scipy", "matplotlib"]
 
 [project.scripts]
+scan-bridge = "scan_bridge.cli:main"
 scan_bridge = "scan_bridge.cli:main"
 
 [tool.setuptools]

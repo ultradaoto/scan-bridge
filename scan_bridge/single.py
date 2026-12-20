@@ -34,10 +34,13 @@ SURFACE = "scan_surface.ply"
 
 def _stitch_module(home=None):
     path = Path(home or home_dir()) / "stitch_scans.py"
-    spec = importlib.util.spec_from_file_location("stitch_scans", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    if path.is_file():
+        spec = importlib.util.spec_from_file_location("stitch_scans", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    from . import stitch_scans
+    return stitch_scans
 
 
 def single_scan(project, out, home=None, log=print) -> dict:
